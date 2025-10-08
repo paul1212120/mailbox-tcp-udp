@@ -1,0 +1,38 @@
+Tema 2 - Aplicatie client-server TCP si UDP pentru gestionarea mesajelor
+
+In acest document voi vorbi despre cerintele abordate si despre structura aplicatiei pe care am facut-o.
+Avand in vedere ca am avut la dispozitie doar fisierele test.py si udp_client.py pentru a verifica corectitudinea aplicatiei, pentru a rezolva aceasta tema am creat diverse fisiere .c(si .h).
+
+Baza aplicatiei pleaca din "structuri.h", aici avem toate include-urile necesare(pentru a nu avea cod duplicat in alte fisiere), precum si structuri pentru mesaj, care tine tipul acestuia(INT, SHORT_REAL, FLOAT), topic-ul, continutul, ip-ul si portul serverului de unde vin datele.(Precizare:scria in enunt de importanta semnului, motiv pentru care majoritatea variabilelor au "unsigned" in fata); alte structuri fiind una pentru tcp, una pentru udp(similare la structura cu mesajul, pentru ca una il primeste/il trimite mai departe) si o structura pentru client care verifica mai multe lucruri, cum ar fi id-ul acestuia, daca este abonat la un topic la un moment dat, sau dezabonat, tine mesajele si topic-urile primite.
+
+Din punctul de vedere al cerintelor, a fost abordat totul in afara de cazurile in care avem wildcard-uri, adica "+" si "*".
+
+Pentru restul aplicatiei, totul a fost impartit in urmatoarele fisiere:
+*client.c/.h: care initializeaza structura de clienti si prezinta mai multe functii:
+-client_nou: care se ocupa cu initializarea valorilor din structura de client;
+-exista_topic: care verifica daca un anumit client este deja abonat la un topic, daca da, intoarce pozitia unde a fost gasit topicul, in caz contrar, primim -1(pentru orice fel de eroare se va intoarce -1);
+-exista_id: care cauta daca avem un client cu un id identic cu cel pe care il cautam;
+-primire_mesaj_dezabonat: care pastreaza mesajele unui client pentru cand se va reabona la un topic, pentru a avea toate informatiile;
+-exista_fd: asemenea cu exista_id, verifica daca avem deja file descriptorul pe care il cautam;
+
+*aux.c/.h: care e fisierul care ajuta la crearea serverului propriu-zis, avand:
+-pornire_server: unde se deschid socket-urile pentru TCP si UDP, se dezactiveaza buffering-ul si algoritmul lui Nagle, asa cum este cerut, dupa care incepe sa caute conexiuni(o sa mentionez o singura data aici, pentru fiecare folosire a unei functii din include-ul "socket.h", am tratat un caz de eroare, adica daca se intorcea valoarea -1, puneam in fisierul STDERR pe scurt un mesaj care sa semnaleze asta; exemplu: fprintf(stderr, "dezactivare buffering nereusita");)
+-verificare_clienti: in care, dupa ce s-a trimis o conexiune, incearca sa conecteze clientii la server, trecand prin toate verificarile necesare, de id, daca este un client nou sau deja existent(si altele) si afiseaza mesajele cerute;
+-trimitere_mesaj: aici serverul primeste mesajul de la UDP si il pastreaza in structura noastra de mesaje, dupa care verifica daca exista topicul unde vrem sa trimitem mesajul, daca da, ii da send;
+-abonare_dezabonare: se verifica input-ul primit, adica daca ni se cere "subscribe", abonam clientul la topicul respectiv(daca exista), iar daca ni se cere "unsubscribe", dam afara topicul din lista clientului;
+-deconectare_client: dupa ce isi termina executia, trebuie sa inchidem serverul cum trebuie, deci intai scoatem clientii pe rand de pe server;
+-verificare_mesaj: aici verificam daca avem "subscribe", "unsubscribe" sau daca trebuie sa scoatem clientul din server si ne folosim de functiile precedente;
+-deconectare_clienti: da afara toti clientii, nu doar unul;
+
+*aux_subs.c/.h: care e fisierul facut pentru ajutarea pornirii unui subscriber/client TCP, avand:
+-citire_tastatura: e destul de explicit, citeste argumentele, adica id-ul(abonatului), ip-ul si portul serverului pe care o sa lucram;
+-pornire_conexiune: aici se conecteaza socket-ul si se trimite conexiunea(id-ul) clientului printr-un send;
+-trimitere_mesaj: care verifica toate cazurile din tabelul de la finalul sectiunii 4 din enunt, un lucru notabil e ca am luat in considerare daca aveam prezent un octet de semn, daca da apelam: ntohl(*((unsigned int *)(msj->continut + 1))), in caz contrar apelam: ntohs(*((unsigned short *)msj->continut)), in rest se respecta formatul payload-ului/continutului si se afiseaza mesajul cerut;
+-procesare_mesaj: aici se proceseaza ceea ce se doreste sa avem in mesaj, fie caul de INT, fie de STRING, etc. si apeleaza functia pentru a trimite mesajul, daca a fost procesat corect(lipsa de erori);
+-abonare: functia prin care un client poate sa se aboneze la un topic, afisand un mesaj sugestiv;
+-dezabonare: pe scurt, o repetare a functiei de abonare, doar ca se schimba tipul(din 1 in 2) si mesajul devine unul pentru "unsubscribe";
+-citire_comanda: aici verificam ce primim de la tastatura, fie comanda de "subscribe", fie de "unsubscribe", fie de "exit", iar daca nu exista comanda, primim eroare, alt lucru notabil este crearea char-ului de continut(trebuia sa-i pun alt nume pt ca aici avem suma a 3 elemente: topic, tip_date si continut, primul avand 50 de octeti, al doilea un octet si ultimul pana la 1500 de octeti, toate lucrurile acestea fiind precizate in enunt in tabelul de la finalul sectiunii 3);
+
+*subscriber.c: pentru acesta ne folosim in mare parte de functionalitatile create in fisierul aux_subs.h; acesta face posibila pornirea unui client TCP, adica a unui abonat, alt lucru notabil e ca am folosit aici poll_fds-ul(verificari facute cu comanda poll) facut in laboratorul 7;
+
+*server.c: asemenea fisierului subscriber.c, aici in mare parte folosim ce am implementat deja in aux.h; este pornit serverul, primeste poll-uri pentru STDIN, TCP si UDP, dupa care printr-un while(1) facem verificarile de care avem nevoie, adica isi face rolul de "broker", primeste mesajele/topic-urile de la UDP, le tine si cand este cerut le trimite mai departe la clientii nostri, adica la abonati, adica la TCP, in final, dupa ce-si termina executia, inchidzand si socket-urile;
